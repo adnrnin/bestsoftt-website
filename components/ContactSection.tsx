@@ -42,6 +42,9 @@ export const ContactSection: React.FC = () => {
 
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitMode, setSubmitMode] = useState<"web3forms" | "mailto">("web3forms");
+  const [mailtoHref, setMailtoHref] = useState("");
   const [prefilledNotice, setPrefilledNotice] = useState(false);
   const [copiedEmail, setCopiedEmail] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
@@ -104,9 +107,76 @@ export const ContactSection: React.FC = () => {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const buildMailtoUrl = (data: ContactFormData) => {
+    const subject = encodeURIComponent(
+      `BESTSOFTT Technical Review: ${data.scope.join(", ")}`
+    );
+    const body = encodeURIComponent(
+      [
+        `Full Name: ${data.fullName}`,
+        `Corporate Email: ${data.email}`,
+        `Company / Domain: ${data.companyOrWebsite || "Not specified"}`,
+        `Engineering Scope: ${data.scope.join(", ")}`,
+        `Target Timeline: ${data.timeline}`,
+        "",
+        "Technical Objectives & Architecture Scope:",
+        data.projectDetails,
+      ].join("\n")
+    );
+    return `mailto:matt@bestsoft-it.com?subject=${subject}&body=${body}`;
+  };
+
+  const triggerMailtoFallback = () => {
+    const url = buildMailtoUrl(formData);
+    setMailtoHref(url);
+    setSubmitMode("mailto");
+    window.location.href = url;
+    setSubmitted(true);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (validate()) setSubmitted(true);
+    if (!validate()) return;
+
+    const accessKey = process.env.NEXT_PUBLIC_WEB3FORMS_KEY?.trim();
+    if (!accessKey) {
+      triggerMailtoFallback();
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const response = await fetch("https://api.web3forms.com/submit", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({
+          access_key: accessKey,
+          subject: `BESTSOFTT Technical Review: ${formData.scope.join(", ")}`,
+          from_name: "BESTSOFTT Website Inquiry",
+          name: formData.fullName,
+          email: formData.email,
+          company: formData.companyOrWebsite || "Not specified",
+          scope: formData.scope.join(", "),
+          timeline: formData.timeline,
+          message: formData.projectDetails,
+        }),
+      });
+
+      const result = await response.json();
+      if (response.ok && result?.success) {
+        setSubmitMode("web3forms");
+        setSubmitted(true);
+      } else {
+        triggerMailtoFallback();
+      }
+    } catch {
+      triggerMailtoFallback();
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -275,32 +345,58 @@ export const ContactSection: React.FC = () => {
                     <Check className="w-7 h-7" />
                   </div>
                   <h3 className="text-2xl font-bold text-slate-900">
-                    Technical Review Request Logged
+                    {submitMode === "web3forms"
+                      ? "Technical Review Request Logged"
+                      : "Email Draft Ready for Transmission"}
                   </h3>
                   <p className="text-slate-600 text-sm max-w-md mx-auto leading-relaxed">
                     Thank you, <span className="font-semibold text-slate-900">{formData.fullName}</span>.
-                    BESTSOFTT LLC has received your scope (
-                    <span className="font-mono text-blue-700">{formData.scope.join(", ")}</span>) and
-                    will respond to <span className="font-mono text-slate-900">{formData.email}</span>{" "}
-                    within 12 business hours.
+                    {submitMode === "web3forms" ? (
+                      <>
+                        {" "}BESTSOFTT LLC has received your scope (
+                        <span className="font-mono text-blue-700">{formData.scope.join(", ")}</span>) and
+                        will respond to{" "}
+                        <span className="font-mono text-slate-900">{formData.email}</span> within 12
+                        business hours.
+                      </>
+                    ) : (
+                      <>
+                        {" "}Your inquiry for{" "}
+                        <span className="font-mono text-blue-700">{formData.scope.join(", ")}</span> has
+                        been formatted for{" "}
+                        <span className="font-mono text-slate-900">matt@bestsoft-it.com</span>. If your
+                        mail client did not open automatically, use the button below.
+                      </>
+                    )}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSubmitted(false);
-                      setFormData({
-                        fullName: "",
-                        email: "",
-                        companyOrWebsite: "",
-                        scope: ["Zero-Trust Security & WAF"],
-                        timeline: "Immediate (< 2 Weeks)",
-                        projectDetails: "",
-                      });
-                    }}
-                    className="px-5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
-                  >
-                    Submit Another Inquiry
-                  </button>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    {submitMode === "mailto" && mailtoHref && (
+                      <a
+                        href={mailtoHref}
+                        className="px-5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold transition-colors inline-flex items-center gap-1.5"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        <span>Open Email Draft</span>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmitted(false);
+                        setFormData({
+                          fullName: "",
+                          email: "",
+                          companyOrWebsite: "",
+                          scope: ["Zero-Trust Security & WAF"],
+                          timeline: "Immediate (< 2 Weeks)",
+                          projectDetails: "",
+                        });
+                      }}
+                      className="px-5 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition-colors"
+                    >
+                      Submit Another Inquiry
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-6">
@@ -430,10 +526,11 @@ export const ContactSection: React.FC = () => {
 
                   <button
                     type="submit"
-                    className="w-full py-3 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors shadow-sm"
+                    disabled={isSubmitting}
+                    className="w-full py-3 px-4 rounded-lg bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors shadow-sm"
                   >
                     <Send className="w-4 h-4" />
-                    <span>Schedule Technical Review</span>
+                    <span>{isSubmitting ? "Submitting Request..." : "Schedule Technical Review"}</span>
                   </button>
                 </form>
               )}
